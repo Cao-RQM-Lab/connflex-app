@@ -65,6 +65,8 @@ class SmokeTest(QObject):
         shuttle = structure.electrode_at(SHUTTLE, "device")
         window._group_clicked(project.render.group_at(*STATOR), 0)
         window._group_clicked(project.render.group_at(*SHUTTLE), int(window_shift()))
+        if window.resistance.picks() != (stator.index, shuttle.index) or window.resistance.value.text() != "Open":
+            self._problems.append(f"the Resistance tab read {window.resistance.picks()} as {window.resistance.value.text()!r}")
         panel = window.capacitance
         current = panel.grouping()
         a, b = panel.picks()

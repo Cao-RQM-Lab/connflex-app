@@ -75,40 +75,12 @@ def test_capacitance_panel_reads_a_picked_pair(app, demo_project, field_model):
     assert not panel.compute_button.isEnabled() and panel.paint_table() is None
 
 
-def test_capacitance_panel_reads_resistance_between_electrodes(app, demo_project, resistive_structure):
-    import dataclasses
-
-    # Same layout, so the same electrodes and render data; only the links carry resistance.
-    project = dataclasses.replace(demo_project, structure=resistive_structure)
-    structure, render = project.structure, project.render
+def test_capacitance_panel_leaves_resistance_to_its_own_panel(app, demo_project):
     panel = CapacitancePanel()
-    panel.set_project(project)  # no capacitance model: resistance needs none
-    assert panel.resistance.isHidden()
-    panel.pick_group(render.group_at(*PAD), second=False)
-    panel.pick_group(render.group_at(*SHUTTLE), second=True)
-    assert panel.resistance.isHidden()  # between nets there is nothing to read: one net, or open
-
+    panel.set_project(demo_project)
     panel.set_kind("electrode")
-    panel.pick_group(render.group_at(*PAD), second=False)
-    assert panel.resistance.isHidden()  # one electrode alone
-    panel.pick_group(render.group_at(*SHUTTLE), second=True)
-    pad, shuttle = structure.electrode_at(PAD, "device").index, structure.electrode_at(SHUTTLE, "device").index
-    assert panel.picks() == (pad, shuttle) and not panel.resistance.isHidden()
-    assert panel.resistance_title.text() == f"Resistance between E{pad} and E{shuttle}"
-    assert panel.resistance.text().startswith("75.01 Ω through beam") and "parallel" in panel.resistance.text()
-
-    panel.pick_group(render.group_at(*STATOR), second=True)  # the comb's stator is another net
-    assert panel.resistance.text().startswith("Open") and "nets 1 and 0" in panel.resistance.text()
-    handle = next(e.index for e in structure.electrodes if e.layer == "handle")
-    panel.set_picks(structure.electrode_at(LEFT, "device").index, handle)
-    assert panel.resistance.text().startswith("5 Ω through via 0")
-
-    panel.set_project(demo_project)  # extracted without a resistivity: beams have no resistance
-    panel.set_kind("electrode")
-    panel.set_picks(pad, shuttle)
-    assert panel.resistance.text().startswith("Unknown") and "resistivity" in panel.resistance.text()
-    panel.set_picks(-1, -1)
-    assert panel.resistance.isHidden()
+    panel.set_picks(2, 7)
+    assert not hasattr(panel, "resistance") and "resistance" not in panel.hint.text().lower()
 
 
 def test_resistance_panel_reads_two_picked_electrodes(app, demo_project, resistive_structure):

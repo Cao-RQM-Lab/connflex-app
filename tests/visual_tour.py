@@ -287,6 +287,20 @@ if demo:
     window.export_capacitance_report(os.path.join(out, "capacitance.json"))
     print("matrix csv:", open(csv_path).read().strip().splitlines())
 
+# The Resistance tab sits beside Capacitance and follows the same clicks, by electrode.
+window.dock_resistance.raise_()
+pump(300)
+if demo:
+    click((400e-6, 975e-6))
+    click((800e-6, 225e-6), Qt.KeyboardModifier.ShiftModifier)
+    pump(200)
+    print("resistance:", window.resistance.picks(), "|", window.resistance.title.text(), "=", window.resistance.value.text(), "|", window.resistance.detail.text())
+    print("resistance path:", [[window.resistance.path.item(r, c).text() for c in range(3)] for r in range(window.resistance.path.rowCount())])
+    print("resistance tab in front:", window._electrical_front, "|", window.resistance.status.text())
+shot("13c_electrical_resistance.png")
+window.dock_capacitance.raise_()
+pump(200)
+
 # ------------------------------------------------------------- electromechanical tab
 window.set_workspace("electromechanical")
 pump(400)

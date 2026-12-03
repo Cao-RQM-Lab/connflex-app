@@ -19,8 +19,9 @@ On the `electromechanical` branch, against the unreleased connflex-core 0.2.0.
   other member the first couples to, and how the capacitance changes as each body moves. The
   same between bodies or between single electrodes. The full matrix is shown by part and
   exports as CSV; connflex-core's review report exports as JSON.
-- **Resistance between two electrodes** in the Electrical tab, solved from the resistance of
-  the links between them, with the path of least resistance. No capacitance model is needed.
+- **Resistance panel** in the Electrical tab, tabbed beside Capacitance: the resistance
+  between two electrodes, solved from the links between them, with the path of least
+  resistance and a list of every link. No capacitance model is needed.
 - **Electromechanical tab**: a drive table of voltage steps. Click a net to add it, type its
   voltage in each step and each step's duration, and run the transient: the motion plays back
   in 3D with every net coloured by its voltage, beside plots of voltages, displacement,

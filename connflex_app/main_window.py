@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QTabBar,
+    QTabWidget,
     QToolBar,
     QWidget,
 )
@@ -59,6 +60,7 @@ from connflex_app.geometry import (
 )
 from connflex_app.gif_export import encode_gif, frame_from_qimage
 from connflex_app.render2d import prepare_layout, prepare_project
+from connflex_app.resistance import describe as describe_resistance
 from connflex_app.session import Project, Session
 from connflex_app.settings import DriveSettings, Settings
 from connflex_app.units import fmt_capacitance, fmt_freq, fmt_si
@@ -70,6 +72,7 @@ from connflex_app.widgets.gif_dialog import GifExportDialog
 from connflex_app.widgets.layout_view import LayoutView
 from connflex_app.widgets.modes_panel import ModesPanel
 from connflex_app.widgets.progress_status import ProgressStatus
+from connflex_app.widgets.resistance_panel import ResistancePanel
 from connflex_app.widgets.scene3d import Scene3D
 from connflex_app.widgets.setup_panel import SetupPanel
 from connflex_app.widgets.stiffness_panel import StiffnessPanel
@@ -99,10 +102,10 @@ STAGE_WEIGHTS = {
 }
 WORKSPACES: tuple[tuple[str, str, str], ...] = (
     ("mechanical", "Mechanical", "Bodies, beams, resonant modes, and stiffness"),
-    ("electrical", "Electrical", "Nets and electrodes, and the capacitance between them"),
+    ("electrical", "Electrical", "Nets and electrodes, and the capacitance and resistance between them"),
     ("electromechanical", "Electromechanical", "Voltages on nets, equilibria, and transients in time"),
 )
-STATE_VERSION = 2  # of the saved dock layout; older layouts do not know the workspace panels
+STATE_VERSION = 3  # of the saved dock layout; older layouts do not know every workspace panel
 SECOND_PICK = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
 
 
@@ -171,6 +174,8 @@ class MainWindow(QMainWindow):
         self._last_table: np.ndarray | None = None
         self._outlined_net = -1
         self._run_stale = False
+        self._electrical_front = "capacitance"  # which of the Electrical tab's two panels is in front
+        self._switching = False
         self._progress = ProgressRelay(self)
         # The timeline runs under the setup panel and the views; the drive beside it keeps its height.
         self.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.BottomDockWidgetArea)
@@ -262,6 +267,11 @@ class MainWindow(QMainWindow):
         self.capacitance = CapacitancePanel()
         self.capacitance.setMinimumWidth(360)
         self.dock_capacitance = self._dock("Capacitance", self.capacitance, right)
+        self.resistance = ResistancePanel()
+        self.resistance.setMinimumWidth(360)
+        self.dock_resistance = self._dock("Resistance", self.resistance, right)
+        self.tabifyDockWidget(self.dock_capacitance, self.dock_resistance)  # two tabs in one place
+        self.setTabPosition(right, QTabWidget.TabPosition.North)  # at the top, where they are seen
         self.drive = DrivePanel()
         self.drive.setMinimumWidth(360)
         self.dock_drive = self._dock("Drive", self.drive, right)
@@ -270,7 +280,7 @@ class MainWindow(QMainWindow):
         self.dock_timeline = self._dock("Transient", self.timeline, bottom)
         self._workspace_docks = {
             "mechanical": [self.dock_modes, self.dock_stiffness],
-            "electrical": [self.dock_capacitance],
+            "electrical": [self.dock_capacitance, self.dock_resistance],
             "electromechanical": [self.dock_drive, self.dock_timeline],
         }
 
@@ -488,6 +498,10 @@ class MainWindow(QMainWindow):
 
         self.capacitance.computeRequested.connect(self.compute_capacitance)
         self.capacitance.picksChanged.connect(self._refresh_paint)
+        self.resistance.picksChanged.connect(self._resistance_picked)
+        # Whichever of the two tabs is in front colours the views with its own selection.
+        self.dock_resistance.visibilityChanged.connect(lambda _visible: self._electrical_panel_changed())
+        self.dock_capacitance.visibilityChanged.connect(lambda _visible: self._electrical_panel_changed())
         self.capacitance.settingsChanged.connect(self._update_model_status)
         self.capacitance.exportReportRequested.connect(self.export_capacitance_report)
         self.capacitance.exportMatrixRequested.connect(self.export_capacitance_matrix)
@@ -519,9 +533,13 @@ class MainWindow(QMainWindow):
         self.tabs.blockSignals(True)
         self.tabs.setCurrentIndex(keys.index(key))
         self.tabs.blockSignals(False)
+        self._switching = True  # docks come and go below; none of that is the user changing tabs
         for name, docks in self._workspace_docks.items():
             for dock in docks:
                 dock.setVisible(name == key)
+        if key == "electrical":  # two tabs in one place: bring back the one that was in front
+            (self.dock_resistance if self._electrical_front == "resistance" else self.dock_capacitance).raise_()
+        self._switching = False
         self.panels_menu.clear()
         for dock in (self.dock_setup, *self._workspace_docks[key]):
             self.panels_menu.addAction(dock.toggleViewAction())
@@ -546,7 +564,7 @@ class MainWindow(QMainWindow):
         self.workspace_hint.setText(
             {
                 "mechanical": "Click a body to inspect its stiffness; select a mode to animate it.",
-                "electrical": "Click a net to select it (A); Shift- or Ctrl-click a second one (B) to read the capacitance between them.",
+                "electrical": "Click to select A; Shift- or Ctrl-click to select B. The Capacitance and Resistance tabs read what is between them.",
                 "electromechanical": "Click a net to add it to the drive, type its voltage in each step, then run the transient.",
             }[key]
         )
@@ -1150,6 +1168,7 @@ class MainWindow(QMainWindow):
         self.modes.set_modal(None, [])
         self.stiffness.set_project(project)
         self.capacitance.set_project(project)
+        self.resistance.set_project(project)
         self.drive.set_project(project)
         self.timeline.set_run(None, None)
         self._enable_structure_chips(project is not None)
@@ -1325,7 +1344,17 @@ class MainWindow(QMainWindow):
             self._last_table = None
             self.scene.set_color_mode("body" if self.scene_options_bar.is_checked("color_body") else "layer")
             return
-        if workspace == "electrical":
+        if workspace == "electrical" and self._resistance_in_front():
+            table = self.resistance.paint_table()
+            a, b = self.resistance.picks()
+            text = "Colour by net"
+            if a >= 0:
+                text += f' · <span style="color:{AMBER}">■</span> A E{a}'
+            if b >= 0:
+                text += f' · <span style="color:{CYAN}">■</span> B E{b}'
+            self.electrical_legend.setText(text)
+            self.view2d.relayout()
+        elif workspace == "electrical":
             table = self.capacitance.paint_table()
             current = self.capacitance.grouping()
             if current is not None:
@@ -1360,13 +1389,39 @@ class MainWindow(QMainWindow):
         self.scene.set_color_mode("group")
 
     # ------------------------------------------------------------------ picking
+    def _resistance_in_front(self) -> bool:
+        """Whether the Resistance tab is on show and the Capacitance tab is behind it."""
+        return self._electrical_front == "resistance"
+
+    def _electrical_panel_changed(self) -> None:
+        """One of the Electrical tab's two panels came to the front or went behind."""
+        if self._workspace != "electrical" or self._switching:
+            return
+        resistance = not self.resistance.visibleRegion().isEmpty()
+        capacitance = not self.capacitance.visibleRegion().isEmpty()
+        front = "resistance" if resistance and not capacitance else "capacitance"
+        if front != self._electrical_front:
+            self._electrical_front = front
+            self._refresh_paint()
+
+    def _resistance_picked(self) -> None:
+        """Electrodes A and B of the Resistance tab changed: recolour, and say the result."""
+        project, report = self.session.project, self.resistance.report()
+        if project is not None and report is not None and not self._busy and self._resistance_in_front():
+            a, b = self.resistance.picks()
+            self.status_label.setText(f"Resistance between electrodes {a} and {b}: {describe_resistance(report, project.structure.links)}.")
+        self._refresh_paint()
+
     def _group_clicked(self, group: int, modifiers: int) -> None:
         project = self.session.project
         if project is None:
             return
         if self._workspace == "electrical":
+            # One click selects in both tabs: nets, bodies, or electrodes for capacitance, and
+            # the electrode itself for resistance.
             second = bool(Qt.KeyboardModifier(modifiers) & SECOND_PICK)
             self.capacitance.pick_group(group, second)
+            self.resistance.pick_group(group, second)
         elif self._workspace == "electromechanical" and group >= 0:
             groups = project.groups
             electrode = group if group < groups.electrodes else default_source_electrode(project.structure, int(groups.net[group]))
@@ -1382,7 +1437,9 @@ class MainWindow(QMainWindow):
         self._hover_group = group
         if self._workspace == "electrical":
             self.capacitance.hover_group(group)
-            self.hover_label.setText(self.capacitance.describe_group(group))
+            self.resistance.hover_group(group)
+            front = self.resistance if self._resistance_in_front() else self.capacitance
+            self.hover_label.setText(front.describe_group(group))
         elif self._workspace == "electromechanical":
             text = ""
             if group >= 0:
@@ -1569,7 +1626,8 @@ class MainWindow(QMainWindow):
             "reduced-order model of rigid bodies joined by beams.<br><br>"
             "<b>Mechanical</b>: beams, bodies, and their graphs in 2D, resonant modes animated in 3D, and the "
             "stiffness any body feels under different boundary conditions.<br>"
-            "<b>Electrical</b>: nets and electrodes, and the capacitance between any two nets, bodies, or "
+            "<b>Electrical</b>: nets and electrodes, the resistance between any two electrodes through the beams "
+            "and vias that link them, and the capacitance between any two nets, bodies, or "
             "electrodes, with its parts and how it changes as bodies move.<br>"
             "<b>Electromechanical</b>: voltages on nets in steps, the equilibrium under each, and transients "
             "that follow the motion in time.",

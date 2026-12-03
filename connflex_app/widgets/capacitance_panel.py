@@ -44,8 +44,6 @@ from connflex_app.electrical import (
     suggest_lengths,
 )
 from connflex_app.geometry import DOF_ORDER, DOF_SHORT
-from connflex_app.resistance import describe as describe_resistance
-from connflex_app.resistance import resistance_between
 from connflex_app.session import Project
 from connflex_app.settings import ElectroSettings
 from connflex_app.units import fmt_capacitance, fmt_si
@@ -288,10 +286,7 @@ class CapacitancePanel(QWidget):
         picks.setColumnStretch(1, 1)
         self.a_combo.currentIndexChanged.connect(lambda _index: self._combo_changed())
         self.b_combo.currentIndexChanged.connect(lambda _index: self._combo_changed())
-        self.hint = QLabel(
-            "Click in a view to select A; hold Shift or Ctrl (⌘) and click to select B. "
-            "Between two electrodes the resistance through their links is read as well."
-        )
+        self.hint = QLabel("Click in a view to select A; hold Shift or Ctrl (⌘) and click to select B.")
         self.hint.setObjectName("muted")
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
@@ -327,19 +322,6 @@ class CapacitancePanel(QWidget):
         self.totals.setObjectName("muted")
         self.totals.setWordWrap(True)
         card_layout.addWidget(self.totals)
-        self.resistance_title = QLabel("")
-        self.resistance_title.setObjectName("muted")
-        self.resistance_title.setContentsMargins(0, 8, 0, 0)
-        self.resistance = QLabel("")
-        self.resistance.setObjectName("value")
-        self.resistance.setWordWrap(True)
-        self.resistance.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.resistance.setToolTip(
-            "Resistance a source would see between the two electrodes, through the beams, bridges, vias, and wires\n"
-            "that link them. Beams take theirs from the device resistivity; bridges are ideal. It needs no capacitance model."
-        )
-        card_layout.addWidget(self.resistance_title)
-        card_layout.addWidget(self.resistance)
         layout.addWidget(card)
 
         # --- couplings of A
@@ -675,29 +657,9 @@ class CapacitancePanel(QWidget):
         self.status.setTextFormat(Qt.TextFormat.RichText)
         self.status.setText(text)
 
-    def _refresh_resistance(self) -> None:
-        """Resistance between two picked electrodes, read from the structure's links."""
-        project, group = self._project, self.grouping()
-        a, b = self._a, self._b
-        shown = project is not None and group is not None and group.kind == "electrode" and a >= 0 and b >= 0
-        self.resistance_title.setVisible(shown)
-        self.resistance.setVisible(shown)
-        if not shown:
-            return
-        structure = project.structure
-        first, second = group.keys[a], group.keys[b]
-        report = resistance_between(structure.links, first, second)
-        text = describe_resistance(report, structure.links)
-        nets = structure.electrodes[first].net, structure.electrodes[second].net
-        if report.state == "open" and nets[0] != nets[1]:
-            text += f": they are on different nets, nets {nets[0]} and {nets[1]}"
-        self.resistance_title.setText(f"Resistance between {group.labels[a]} and {group.labels[b]}")
-        self.resistance.setText(text)
-
     def _refresh(self) -> None:
         """Fill every readout from the current model, grouping, and picks."""
         self._update_status()
-        self._refresh_resistance()
         project, result, group = self._project, self._result, self.grouping()
         self.compute_button.setEnabled(not self._busy and project is not None)
         has_model = result is not None and group is not None

@@ -145,6 +145,10 @@ QRadioButton::indicator {{ width: 12px; height: 12px; border-radius: 8px; border
 QRadioButton::indicator:hover {{ border-color: {MUTED}; }}
 QRadioButton::indicator:checked {{ border: 2px solid {ACCENT}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {ACCENT}, stop:0.55 {ACCENT}, stop:0.62 {BG}, stop:1 {BG}); }}
 QFrame#card {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; }}
+QMainWindow > QTabBar {{ background: {SURFACE}; }}
+QMainWindow > QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 7px 16px 6px 16px; border: none; border-bottom: 2px solid transparent; font-weight: 600; }}
+QMainWindow > QTabBar::tab:hover {{ color: {TEXT}; }}
+QMainWindow > QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT}; }}
 QToolBar#toolbar_workspaces {{ padding: 0 8px; spacing: 0; }}
 QTabBar#workspaces {{ background: transparent; }}
 QTabBar#workspaces::tab {{ background: transparent; color: {MUTED}; padding: 8px 18px 7px 18px; margin-right: 2px; border: none; border-bottom: 2px solid transparent; font-weight: 600; }}

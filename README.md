@@ -55,16 +55,18 @@ Electrical:
   one (B, cyan). The panel reads the capacitance between them with every other net held, its
   oxide, released-gap, sidewall, and fringe parts, and each one's total. Switch the selection
   from nets to bodies or to single electrodes to ask the same of those.
-- **Resistance**: between two single electrodes the panel also reads the resistance through
-  the beams, bridges, vias, and wires that link them, with the path of least resistance and
-  whether parallel paths lower it. Beams need a device resistivity (Setup, Material
-  properties); without one the readout says so. Electrodes on different nets read as open.
 - **Around one selection**: every other member it couples to, largest first, and how the
   capacitance changes when each body moves (∂C/∂q per micrometre and per milliradian), which
   is what a voltage turns into force.
 - **Matrix**: the full capacitance matrix between nets, bodies, or electrodes, in total or by
   part; click a cell to select its pair. Export it as CSV, or connflex-core's review report as
   JSON.
+- **Resistance**: a second panel, tabbed beside Capacitance, reads the resistance between two
+  electrodes through the beams, bridges, vias, and wires that link them. The same clicks
+  select its A and B. It lists the links along the path of least resistance, says whether
+  parallel paths lower the value, and lists every link of the structure. Beams need a device
+  resistivity (Setup, Material properties); without one it says so. Electrodes on different
+  nets read as open. No capacitance model is needed. The panel in front colours the views.
 
 Electromechanical:
 
