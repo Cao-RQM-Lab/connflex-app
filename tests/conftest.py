@@ -27,6 +27,21 @@ def demo():
 
 
 @pytest.fixture(scope="session")
+def resistive_structure(demo):
+    """The demo extracted with a device resistivity of 1e-4 ohm metres and 5 ohm vias."""
+    import connflex_core as cf
+
+    from connflex_app.gds_io import load_layout
+    from connflex_app.settings import Settings
+
+    settings = Settings.from_json(demo["settings"].to_json())
+    settings.stack_device.material.resistivity = 1e-4
+    settings.via_resistance = 5.0
+    layout = load_layout(demo["path"], settings, demo["info"].bounds_m(None))
+    return cf.extract(layout, settings.stack(), settings.params())
+
+
+@pytest.fixture(scope="session")
 def demo_project(demo):
     """A :class:`Project` of the demo as the main window builds it, without opening a window."""
     from connflex_core.mechanics.assembly import assemble

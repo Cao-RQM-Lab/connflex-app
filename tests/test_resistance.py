@@ -9,7 +9,6 @@ import pytest
 import connflex_core as cf
 
 from connflex_app.resistance import describe, resistance_between
-from connflex_app.settings import Settings
 
 STATOR, SHUTTLE, LEFT = (1050e-6, 600e-6), (800e-6, 600e-6), (150e-6, 600e-6)
 PAD_TOP_LEFT, PAD_TOP_RIGHT, PAD_STUB = (400e-6, 975e-6), (800e-6, 975e-6), (600e-6, 225e-6)
@@ -85,19 +84,9 @@ def test_describe_names_the_links_on_the_way():
     assert "resistivity" in describe(resistance_between(unknown, 0, 1), unknown)
 
 
-@pytest.fixture(scope="module")
-def resistive(demo):
-    """The demo extracted with a device resistivity and a via resistance."""
-    from connflex_app.gds_io import load_layout
+def test_demo_suspension(resistive_structure):
+    resistive = resistive_structure
 
-    settings = Settings.from_json(demo["settings"].to_json())
-    settings.stack_device.material.resistivity = 1e-4
-    settings.via_resistance = 5.0
-    layout = load_layout(demo["path"], settings, demo["info"].bounds_m(None))
-    return cf.extract(layout, settings.stack(), settings.params())
-
-
-def test_demo_suspension(resistive):
     def electrode(point, layer="device"):
         return resistive.electrode_at(point, layer).index
 
