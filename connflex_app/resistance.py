@@ -202,6 +202,43 @@ def link_name(link: Link) -> str:
     return f"{link.kind} {link.source}"
 
 
+NO_RESISTIVITY = "Set the device resistivity under Material properties in Setup and extract again."
+
+
+def link_counts(links: Sequence[Link]) -> dict[str, int]:
+    """Number of links of each kind, in the order the kinds first appear."""
+    counts: dict[str, int] = {}
+    for link in links:
+        counts[link.kind] = counts.get(link.kind, 0) + 1
+    return counts
+
+
+def headline(report: ResistanceReport) -> str:
+    """The resistance alone: ``150 Ω``, ``0 Ω``, ``Open``, or ``Unknown``."""
+    if report.state == "open":
+        return "Open"
+    if report.value is None:
+        return "Unknown"
+    return fmt_si(report.value, "Ω", 4)
+
+
+def explain(report: ResistanceReport) -> str:
+    """One sentence on what the resistance of ``report`` comes from."""
+    if report.state == "same":
+        return "A and B are the same electrode."
+    if report.state == "ideal":
+        return "Links without resistance join the two, so they are one node of the network."
+    if report.state == "open":
+        return "No beam, bridge, via, or wire joins them."
+    if report.state == "unknown":
+        count = len(report.unknown)
+        return f"{count} beam{'s' if count != 1 else ''} on the way {'have' if count != 1 else 'has'} no resistance. {NO_RESISTIVITY}"
+    assert report.path_value is not None
+    if report.parallel:
+        return f"The path of least resistance alone is {fmt_si(report.path_value, 'Ω', 4)}; parallel paths lower it."
+    return "The path below is the only path that carries current."
+
+
 def describe(report: ResistanceReport, links: Sequence[Link]) -> str:
     """One line for a readout: the resistance, then the links on the way."""
     by_index = {link.index: link for link in links}
@@ -224,10 +261,7 @@ def describe(report: ResistanceReport, links: Sequence[Link]) -> str:
         return "Open: no beam, bridge, via, or wire joins them"
     if report.state == "unknown":
         count = len(report.unknown)
-        return (
-            f"Unknown: {count} beam{'s' if count != 1 else ''} on the way {'have' if count != 1 else 'has'} no resistance. "
-            "Set the device resistivity under Material properties in Setup and extract again."
-        )
+        return f"Unknown: {count} beam{'s' if count != 1 else ''} on the way {'have' if count != 1 else 'has'} no resistance. {NO_RESISTIVITY}"
     assert report.value is not None and report.path_value is not None
     text = f"{fmt_si(report.value, 'Ω', 4)} through {route}"
     if report.parallel:

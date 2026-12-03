@@ -8,7 +8,7 @@ import pytest
 
 import connflex_core as cf
 
-from connflex_app.resistance import describe, resistance_between
+from connflex_app.resistance import describe, explain, headline, link_counts, resistance_between
 
 STATOR, SHUTTLE, LEFT = (1050e-6, 600e-6), (800e-6, 600e-6), (150e-6, 600e-6)
 PAD_TOP_LEFT, PAD_TOP_RIGHT, PAD_STUB = (400e-6, 975e-6), (800e-6, 975e-6), (600e-6, 225e-6)
@@ -82,6 +82,25 @@ def test_describe_names_the_links_on_the_way():
     assert "open" in describe(resistance_between(_links((0, 1, 1.0)), 0, 5), links).lower()
     unknown = _links((0, 1, None))
     assert "resistivity" in describe(resistance_between(unknown, 0, 1), unknown)
+
+
+def test_headline_and_explanation():
+    links = _links((0, 1, 100.0), (1, 2, 50.0), (1, 2, 50.0), (2, 3, 0.0, "via"), (4, 5, None))
+    both = resistance_between(links, 0, 2)
+    assert headline(both) == "125 Ω" and "150 Ω" in explain(both) and "parallel" in explain(both)
+    single = resistance_between(links, 0, 1)
+    assert headline(single) == "100 Ω" and "only path" in explain(single)
+    assert headline(resistance_between(links, 2, 3)) == "0 Ω" and "without resistance" in explain(resistance_between(links, 2, 3))
+    assert headline(resistance_between(links, 1, 1)) == "0 Ω" and "same electrode" in explain(resistance_between(links, 1, 1))
+    assert headline(resistance_between(links, 0, 4)) == "Open" and "No beam" in explain(resistance_between(links, 0, 4))
+    unknown = resistance_between(links, 4, 5)
+    assert headline(unknown) == "Unknown" and "resistivity" in explain(unknown)
+
+
+def test_link_counts():
+    links = _links((0, 1, 100.0), (1, 2, None), (2, 3, 0.0, "via"), (3, 4, 0.0, "bridge"), (4, 5, None))
+    assert link_counts(links) == {"beam": 3, "via": 1, "bridge": 1}
+    assert link_counts([]) == {}
 
 
 def test_demo_suspension(resistive_structure):
