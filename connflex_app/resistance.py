@@ -231,5 +231,5 @@ def describe(report: ResistanceReport, links: Sequence[Link]) -> str:
     assert report.value is not None and report.path_value is not None
     text = f"{fmt_si(report.value, 'Ω', 4)} through {route}"
     if report.parallel:
-        text += f": {fmt_si(report.path_value, 'Ω', 4)} along that path alone, less with the parallel paths beside it"
+        text += f"; that path alone is {fmt_si(report.path_value, 'Ω', 4)}, and parallel paths lower it"
     return text
