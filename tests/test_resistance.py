@@ -69,6 +69,11 @@ def test_beams_without_resistivity_leave_it_unknown():
     assert report.state == "unknown" and report.value is None and report.unknown == (0,)
     known = resistance_between(links, 1, 3)  # the unknown beams hang off the ends: no current in them
     assert known.state == "resistive" and known.value == pytest.approx(20.0)
+    # The path shown for an unknown result keeps to links with a resistance where it can:
+    # the bridge beside beam 1, not the beam.
+    beside = _links((0, 1, None), (1, 2, None), (1, 2, 0.0, "bridge"), (2, 3, None))
+    report = resistance_between(beside, 0, 3)
+    assert report.state == "unknown" and report.path == (0, 2, 3) and report.unknown == (0, 3)
     # An unknown beam in parallel with an ideal link does not matter either.
     shorted = _links((0, 1, None), (0, 1, 0.0, "bridge"), (1, 2, 7.0))
     assert resistance_between(shorted, 0, 2).value == pytest.approx(7.0)

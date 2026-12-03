@@ -40,7 +40,7 @@ class ResistanceReport:
             ``"unknown"``.
         path: Indices of the links along the path of least resistance from ``a`` to ``b``,
             in order. Empty for ``"same"`` and ``"open"``. For ``"unknown"`` it is the path
-            with the fewest ohms known so far.
+            that crosses the fewest links without a resistance.
         path_value: Ohms of that path alone, its links in series; None for ``"unknown"``.
         unknown: Links without a resistance that the answer depends on.
     """
@@ -80,31 +80,32 @@ class _Nodes:
         self.parent[self.find(a)] = self.find(b)
 
 
-def _least_path(links: Sequence[Link], a: int, b: int, unknown_as: float | None) -> tuple[int, ...] | None:
+def _least_path(links: Sequence[Link], a: int, b: int, unknown: bool) -> tuple[int, ...] | None:
     """Links along the path of fewest ohms from ``a`` to ``b``, or None when there is none.
 
-    Links without a resistance count ``unknown_as`` ohms, or are left out when it is None.
-    Among paths of equal resistance the one with the fewest links wins.
+    With ``unknown``, links without a resistance may be on the path, and the path with the
+    fewest of them wins before ohms are compared; without it they are left out. Among paths
+    of equal resistance the one with the fewest links wins.
     """
-    near: dict[int, list[tuple[int, float, int]]] = {}
+    near: dict[int, list[tuple[int, int, float, int]]] = {}
     for link in links:
-        ohms = unknown_as if link.resistance is None else float(link.resistance)
-        if ohms is None:
+        if link.resistance is None and not unknown:
             continue
+        missing, ohms = (1, 0.0) if link.resistance is None else (0, float(link.resistance))
         first, second = link.electrodes
-        near.setdefault(first, []).append((second, ohms, link.index))
-        near.setdefault(second, []).append((first, ohms, link.index))
-    best: dict[int, tuple[float, int]] = {a: (0.0, 0)}
+        near.setdefault(first, []).append((second, missing, ohms, link.index))
+        near.setdefault(second, []).append((first, missing, ohms, link.index))
+    best: dict[int, tuple[int, float, int]] = {a: (0, 0.0, 0)}
     came: dict[int, tuple[int, int]] = {}
-    queue: list[tuple[float, int, int]] = [(0.0, 0, a)]
+    queue: list[tuple[int, float, int, int]] = [(0, 0.0, 0, a)]
     while queue:
-        ohms, hops, here = heapq.heappop(queue)
+        missing, ohms, hops, here = heapq.heappop(queue)
         if here == b:
             break
-        if (ohms, hops) > best[here]:
+        if (missing, ohms, hops) > best[here]:
             continue
-        for there, step, index in near.get(here, ()):
-            reach = (ohms + step, hops + 1)
+        for there, unknowns, step, index in near.get(here, ()):
+            reach = (missing + unknowns, ohms + step, hops + 1)
             if there not in best or reach < best[there]:
                 best[there] = reach
                 came[there] = (here, index)
@@ -159,7 +160,7 @@ def resistance_between(links: Sequence[Link], a: int, b: int) -> ResistanceRepor
             nodes.join(*link.electrodes)
     start, end = nodes.find(a), nodes.find(b)
     if start == end:
-        path = _least_path([link for link in links if link.resistance == 0], a, b, None) or ()
+        path = _least_path([link for link in links if link.resistance == 0], a, b, False) or ()
         return ResistanceReport(a, b, "ideal", 0.0, path, 0.0)
 
     known: dict[tuple[int, int], float] = {}
@@ -188,10 +189,10 @@ def resistance_between(links: Sequence[Link], a: int, b: int) -> ResistanceRepor
             break
     unknown = tuple(sorted(index for pair in block for index in missing.get(pair, ())))
     if unknown:
-        path = _least_path(links, a, b, 0.0) or ()
+        path = _least_path(links, a, b, True) or ()
         return ResistanceReport(a, b, "unknown", None, path, None, unknown)
     value = _effective({pair: conductance for pair, conductance in known.items() if pair in block}, start, end)
-    path = _least_path(links, a, b, None) or ()
+    path = _least_path(links, a, b, False) or ()
     by_index = {link.index: link for link in links}
     series = sum(float(by_index[index].resistance or 0.0) for index in path)
     return ResistanceReport(a, b, "resistive", value, path, series)
