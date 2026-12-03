@@ -17,6 +17,7 @@ from connflex_app.widgets.drive_panel import FIRST_STEP_COLUMN, DrivePanel  # no
 from connflex_app.widgets.fields import QuantityEdit  # noqa: E402
 from connflex_app.widgets.plot import Series, TimePlot, nice_ticks, prefix_for  # noqa: E402
 from connflex_app.widgets.progress_status import ProgressStatus  # noqa: E402
+from connflex_app.widgets.resistance_panel import ResistancePanel  # noqa: E402
 from connflex_app.widgets.timeline_panel import TimelinePanel  # noqa: E402
 from connflex_app.workers import ProgressRelay  # noqa: E402
 
@@ -108,6 +109,65 @@ def test_capacitance_panel_reads_resistance_between_electrodes(app, demo_project
     assert panel.resistance.text().startswith("Unknown") and "resistivity" in panel.resistance.text()
     panel.set_picks(-1, -1)
     assert panel.resistance.isHidden()
+
+
+def test_resistance_panel_reads_two_picked_electrodes(app, demo_project, resistive_structure):
+    import dataclasses
+
+    # Same layout, so the same electrodes and render data; only the links carry resistance.
+    project = dataclasses.replace(demo_project, structure=resistive_structure)
+    structure, render, groups = project.structure, project.render, project.groups
+    pad, shuttle = structure.electrode_at(PAD, "device").index, structure.electrode_at(SHUTTLE, "device").index
+    panel = ResistancePanel()
+    changes: list[int] = []
+    panel.picksChanged.connect(lambda: changes.append(1))
+    assert panel.value.text() == "—" and "Extract" in panel.status.text()
+    panel.set_project(project)
+    assert "12 links: 9 beams, 2 bridges, 1 via" in panel.status.text()
+    assert panel.links.rowCount() == 12 and panel.links.item(0, 0).text() == "beam 0"
+    assert panel.paint_table().shape == (groups.count, 4)
+
+    panel.pick_group(render.group_at(*PAD), second=False)
+    assert panel.picks() == (pad, -1) and panel.value.text() == "—" and "second" in panel.title.text()
+    panel.pick_group(render.group_at(*SHUTTLE), second=True)
+    assert panel.picks() == (pad, shuttle) and changes
+    assert panel.title.text() == f"Resistance between E{pad} and E{shuttle}"
+    assert panel.value.text() == "75.01 Ω" and "150 Ω" in panel.detail.text() and "parallel" in panel.detail.text()
+    assert panel.path.rowCount() == 1 and panel.path.item(0, 0).text().startswith("beam")
+    assert panel.path.item(0, 1).text() == f"E{pad} → E{shuttle}" and panel.path.item(0, 2).text() == "150 Ω"
+    table = panel.paint_table()
+    assert tuple(table[pad, :3]) == pytest.approx(paint.PICK_A) and tuple(table[shuttle, :3]) == pytest.approx(paint.PICK_B)
+    assert panel.describe_group(render.group_at(*STATOR)).startswith("Electrode")
+
+    other = structure.electrode_at((400e-6, 975e-6), "device").index  # pad to pad, through both masses
+    panel.pick_group(render.group_at(400e-6, 975e-6), second=True)
+    assert panel.value.text() == "150 Ω" and panel.path.rowCount() == 3
+    assert [panel.path.item(row, 2).text() for row in range(3)] == ["150 Ω", "ideal", "150 Ω"]
+    assert panel.path.item(0, 1).text().startswith(f"E{pad} → ") and panel.path.item(2, 1).text().endswith(f" → E{other}")
+
+    beam = structure.beams[0]
+    middle = ((beam.start[0] + beam.end[0]) / 2, (beam.start[1] + beam.end[1]) / 2)
+    panel.pick_group(render.group_at(*middle), second=True)  # a beam is a link, not an electrode: B stays
+    assert panel.picks() == (pad, other)
+    panel.pick_group(render.group_at(*STATOR), second=True)  # the comb's stator is another net
+    assert panel.value.text() == "Open" and "nets 1 and 0" in panel.detail.text() and panel.path.rowCount() == 0
+    panel.swap_button.click()
+    assert panel.picks() == (structure.electrode_at(STATOR, "device").index, pad)
+
+    via = next(row for row in range(panel.links.rowCount()) if panel.links.item(row, 0).text().startswith("via"))
+    panel.links.selectRow(via)  # a row of the link list selects the two electrodes it joins
+    handle = next(e.index for e in structure.electrodes if e.layer == "handle")
+    assert panel.picks() == (structure.electrode_at(LEFT, "device").index, handle) and panel.value.text() == "5 Ω"
+    panel.pick_group(-1, second=False)  # a click on nothing clears the selection
+    assert panel.picks() == (-1, -1) and panel.value.text() == "—"
+
+    panel.set_project(demo_project)  # extracted without a resistivity: beams have no resistance
+    assert "no resistance" in panel.status.text() and "resistivity" in panel.status.text()
+    panel.set_picks(pad, shuttle)
+    assert panel.value.text() == "Unknown" and "resistivity" in panel.detail.text()
+    assert panel.path.item(0, 2).text() == "no resistance"
+    panel.set_project(None)
+    assert panel.picks() == (-1, -1) and panel.paint_table() is None and panel.links.rowCount() == 0
 
 
 def test_capacitance_panel_settings_round_trip(app):
